@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <title>Bulk Game - Chill Edition</title>
+    <style>
+        body { 
+            background: #020206; 
+            margin: 0; 
+            padding: 0;
+            font-family: 'Consolas', monospace; 
+            color: white; 
+            overflow: hidden; 
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #screenBackground {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: -1;
+            pointer-events: none;
+        }
+
+        .floating-logo {
+            position: absolute;
+            opacity: 0.4;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            will-change: transform;
+            filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.1));
+        }
+
+        #gameWrapper {
+            position: relative;
+            width: 1000px;
+            height: 600px;
+            margin-top: 20px;
+            border: 1px solid #1a1a2e;
+            background: #05050f;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.8);
+            z-index: 10;
+        }
+
+        canvas { display: block; background: transparent; }
+
+        #menuOverlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;     
+            background: rgba(2, 2, 6, 0.85); 
+            z-index: 20;
+            transition: opacity 0.5s;
+        }
+
+        .ui { width: 1000px; display: flex; justify-content: space-between; padding: 20px; font-size: 26px; z-index: 15; }
+        .title { font-weight: bold; letter-spacing: 10px; text-shadow: 0 0 8px #fff; }
+
+        #menuText { font-size: 70px; font-weight: bold; margin-bottom: 30px; }
+
+        .start-btn {
+            padding: 15px 50px;
+            font-size: 24px;
+            font-family: 'Consolas', monospace;
+            color: white;
+            background: transparent;
+            border: 2px solid white;
+            cursor: pointer;
+            border-radius: 5px;
+            transition: 0.3s;
+        }
+
+        .start-btn:hover { background: white; color: black; box-shadow: 0 0 20px white; }
+        .hidden { opacity: 0; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="screenBackground"></div>
+
+    <div class="ui">
+        <div id="score">SCORE: 0</div>
+        <div class="title">BULK</div>
+    </div>
+
+    <div id="gameWrapper">
+        <canvas id="gameCanvas" width="1000" height="600"></canvas>
+        <div id="menuOverlay">
+            <div id="menuText">BULK GAME</div>
+            <button id="startBtn" class="start-btn">START</button>
+        </div>
+    </div>
+
+    <script>
+        const logoSources = [
+            'logo1.png', 'logo2.png', 'logo3.png', 'logo4.png', 'logo5.png','logo6.png', 'logo7.png', 'logo8.png', 'logo9.png', 'logo10.png', 'logo11.png', 'logo12.png', 'logo13.png', 'logo14.png','logo15.png', 'logo16.png', 'logo17.png', 'logo18.png', 'logo19.png', 'logo20.png', 'logo21.png', 'logo22.png', 'logo23.png', 'logo24.png'
+        ];
+
+        // --- ПІДГОТОВКА КАРТИНОК ---
+        const snakeImg = new Image();
+        snakeImg.src = 'snake.png';
+        
+        const foodImg = new Image();
+        foodImg.src = 'food.png';
+
+        // Перевірка в консолі
+        foodImg.onerror = () => console.error("Файл food.png не знайдено!");
+        snakeImg.onerror = () => console.error("Файл snake.png не знайдено!");
+
+        const logos = [];
+        const bgContainer = document.getElementById('screenBackground');
+
+        function initLogos() {
+            bgContainer.innerHTML = '';
+            logoSources.forEach((src) => {
+                if (!src || src.trim() === '') return;
+                const el = document.createElement('img');
+                el.className = 'floating-logo';
+                el.src = src;
+                el.onerror = () => el.remove();
+                bgContainer.appendChild(el);
+                
+                logos.push({
+                    el: el,
+                    x: Math.random() * (window.innerWidth - 60) + 30,
+                    y: Math.random() * (window.innerHeight - 60) + 30,
+                    dx: (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.7), 
+                    dy: (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.7),
+                    size: 40 
+                });
+            });
+        }
+
+        function animateLogos() {
+            logos.forEach(l => {
+                l.x += l.dx; l.y += l.dy;
+                if (l.x <= 0 || l.x >= window.innerWidth - l.size) l.dx *= -1;
+                if (l.y <= 0 || l.y >= window.innerHeight - l.size) l.dy *= -1;
+                l.el.style.transform = `translate(${l.x}px, ${l.y}px)`;
+            });
+            requestAnimationFrame(animateLogos);
+        }
+
+        // --- ГРА ---
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const startBtn = document.getElementById("startBtn");
+        const menuOverlay = document.getElementById("menuOverlay");
+
+        let snake = [{x: 400, y: 280}];
+        let food = {x: 200, y: 200};
+        let dx = 40, dy = 0;
+        let score = 0;
+        let isStarted = false;
+        let isGameOver = false;
+        let gameLoop;
+
+        function main() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawGrid();
+            if (!isStarted || isGameOver) return;
+            advanceSnake();
+            drawFood();
+            drawSnake();
+            gameLoop = setTimeout(main, 120); 
+        }
+
+        function drawGrid() {
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.05)"; 
+            for(let i=40; i<1000; i+=40) { ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,600); ctx.stroke(); }
+            for(let i=40; i<600; i+=40) { ctx.beginPath(); ctx.moveTo(0,i); ctx.lineTo(1000,i); ctx.stroke(); }
+        }
+
+        function advanceSnake() {
+            const head = {x: snake[snake.length-1].x + dx, y: snake[snake.length-1].y + dy};
+            if(head.x < 0 || head.x >= 1000 || head.y < 0 || head.y >= 600) return endGame();
+            for(let p of snake) if(head.x === p.x && head.y === p.y) return endGame();
+            snake.push(head);
+            if(head.x === food.x && head.y === food.y) {
+                score += 10;
+                document.getElementById("score").innerText = "SCORE: " + score;
+                food = { x: Math.floor(Math.random() * 24) * 40, y: Math.floor(Math.random() * 14) * 40 };
+            } else { snake.shift(); }
+        }
+
+        function endGame() {
+            isGameOver = true;
+            document.getElementById("menuText").innerText = "GAME OVER";
+            startBtn.innerText = "RESTART";
+            menuOverlay.classList.remove("hidden");
+        }
+
+        function drawSnake() {
+            snake.forEach((p, i) => {
+                // Перевірка: чи завантажена картинка і чи вона має ширину
+                if (snakeImg.complete && snakeImg.naturalWidth > 0) {
+                    ctx.drawImage(snakeImg, p.x + 2, p.y + 2, 36, 36);
+                } else {
+                    ctx.fillStyle = i === snake.length - 1 ? "#fff" : `rgba(70, 70, 255, ${0.4 + (i/snake.length)*0.6})`;
+                    ctx.beginPath(); ctx.arc(p.x + 20, p.y + 20, 15, 0, Math.PI * 2); ctx.fill();
+                }
+            });
+        }
+
+        function drawFood() {
+            // Перевірка: чи завантажена картинка і чи вона має ширину
+            if (foodImg.complete && foodImg.naturalWidth > 0) {
+                ctx.drawImage(foodImg, food.x + 2, food.y + 2, 36, 36);
+            } else {
+                ctx.fillStyle = "#FFD700";
+                ctx.beginPath(); ctx.arc(food.x + 20, food.y + 20, 15, 0, Math.PI * 2); ctx.fill();
+            }
+        }
+
+        function start() {
+            score = 0; document.getElementById("score").innerText = "SCORE: 0";
+            snake = [{x: 400, y: 280}]; dx = 40; dy = 0;
+            isGameOver = false; isStarted = true;
+            menuOverlay.classList.add("hidden");
+            clearTimeout(gameLoop); main();
+        }
+
+        startBtn.addEventListener("click", start);
+        document.addEventListener("keydown", e => {
+            if(!isStarted || isGameOver) return;
+            if(e.keyCode === 37 && dx === 0) {dx=-40; dy=0}
+            if(e.keyCode === 38 && dy === 0) {dx=0; dy=-40}
+            if(e.keyCode === 39 && dx === 0) {dx=40; dy=0}
+            if(e.keyCode === 40 && dy === 0) {dx=0; dy=40}
+        });
+
+        window.onload = () => { initLogos(); animateLogos(); main(); };
+    </script>
+</body>
+</html>
